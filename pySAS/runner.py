@@ -8,7 +8,7 @@ import socket
 import atexit
 from subprocess import run
 from threading import Thread
-from pySAS.interfaces import IndexingTable, GPS, HyperSAS, Es, IMU, ModBusTable, Ramses
+from pySAS.interfaces import LMDMC851, GPS, HyperSAS, Es, IMU, XL316T, Ramses
 from pySAS import WORLD_MAGNETIC_MODEL
 
 # pySolar
@@ -87,22 +87,25 @@ class Runner:
         # Register before interfaces to make sure it's called last in case use shutdown
         atexit.register(self.halt)
 
-        # Controllers & Sensors
-        if 'ModbusTable' in self.cfg.sections():
-            self.indexing_table = ModBusTable(self.cfg)
+        # Controllers
+        if 'XL316T' in self.cfg.sections():
+            self.indexing_table = XL316T(self.cfg)
+        elif 'LMDMC851' in self.cfg.sections() or 'IndexingTable' in self.cfg.sections():
+            self.indexing_table = LMDMC851(self.cfg)
         else:
-            self.indexing_table = IndexingTable(self.cfg)
+            raise ValueError('No indexing table controller specified in configuration file.')
         self.gps = GPS(self.cfg, self.data_logger)
         self.es, self.imu = None, None
 
-
+        # Radiometers
         if 'Ramses' in self.cfg.sections():
             self.hypersas = Ramses(self.cfg)
         else:
             self.hypersas = HyperSAS(self.cfg, self.data_logger)
             if 'Es' in self.cfg.sections():
                 self.es = Es(self.cfg, self.data_logger, parser=self.hypersas._parser)    
-        
+
+        # Optional extra Tilt
         if 'IMU' in self.cfg.sections():
             self.imu = IMU(self.cfg, self.data_logger)
 

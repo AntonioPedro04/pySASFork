@@ -1,3 +1,4 @@
+import os
 from functools import reduce
 from operator import xor
 from collections import deque
@@ -6,31 +7,31 @@ from timeit import default_timer
 from time import sleep, time
 from datetime import datetime
 from math import isnan, floor
-from threading import Thread, Lock
+from threading import Thread, Lock, Event
 import logging
 from struct import unpack_from
-import numpy as np
+from multiprocessing import get_context
+import atexit
+import pytz
+from configparser import NoOptionError
 
-from pySAS import WORLD_MAGNETIC_MODEL
-from pySAS.log import Log, LogBinary, pack_timestamp_satlantic, SatlanticLogger
+import numpy as np
+from pymodbus.client import ModbusSerialClient
 from gpiozero import OutputDevice
 from gpiozero.pins.mock import MockFactory  # required for virtual hardware
 from gpiozero.exc import BadPinFactory
-from pySAS.PyTriosFork.pytrios.radman import MissingSamModulesError
-import os
 from ubxtranslator.core import Parser as UBXParser
 from pySAS.ubxtranslator_messages import NAV_ARDUSIMPLE
-from configparser import NoOptionError, ConfigParser
-import pytz
 from pySatlantic.instrument import Instrument as SatlanticParser
 from pySatlantic.instrument import FrameError as SatlanticFrameError
 from pySatlantic.instrument import CalibrationFileError as SatlanticCalibrationFileError
-import atexit
+
+from pySAS import WORLD_MAGNETIC_MODEL
+from pySAS.log import Log, SatlanticLogger
 import pySAS.PyTriosFork.sample_trios as trios
 import pySAS.PyTriosFork.calibrate as triosCalibration
-from multiprocessing import get_context
-from pymodbus.client import ModbusSerialClient
-from threading import Thread, Lock, Event
+from pySAS.PyTriosFork.pytrios.radman import MissingSamModulesError
+
 
 
 def get_serial_instance(interface, cfg):
@@ -48,10 +49,10 @@ def get_serial_instance(interface, cfg):
     return s
 
 
-class ModBusTable:
+class XL316T:
 
     GEAR_BOX_RATIO = 40000 / 360
-    POSITION_LIMITS = [-90, 90]
+    POSITION_LIMITS = [-180, 180]
     MOVEMENT_THRESHOLD = 10
     PULSE_FREQUENCY = 1000
 
@@ -316,11 +317,9 @@ class ModBusTable:
             self.client.close()
             self.alive = False
             self.busy = False
-
-        
         
 
-class IndexingTable:
+class LMDMC851:
     """
     Python Interface to custom made indexing table. The indexing table is made of a Lexium MDrive LMD M85 which is
     communicating over RS485. The drive is interprets M-Code and must be set with local echo disabled (em=1).
@@ -353,7 +352,7 @@ class IndexingTable:
         for i in cls._instances:
             if i._serial_port == port:
                 return i
-        cls._instances.append(super(IndexingTable, cls).__new__(cls))
+        cls._instances.append(super(LMDMC851, cls).__new__(cls))
         return cls._instances[-1]
 
     def __init__(self, cfg):
@@ -762,8 +761,6 @@ class GPS(Sensor):
         super().__init__(cfg, data_logger)
         self.__logger = logging.getLogger(self.__class__.__name__)  # Need to recall logger as it's private
 
-        self.__logger.setLevel(logging.DEBUG)  # Set GPS logger to debug for more details on GPS parsing
-
         self._data_logger_lock = Lock()
         self._log_data = False
         self.decimate = cfg.getint(self.__class__.__name__, 'decimate', fallback=2)
@@ -1083,21 +1080,22 @@ class Ramses(Sensor):
         self._parser = SatlanticParser() ## temporary
         self._parser.cal = True
         self.wavelength = np.arange(320,951,3.3)
-        self.packet_THS_parsed = float('nan')
-        self.packet_THS_received = float('nan')
-        self._packet_THS_received = float('nan')
         self.pitch = float('nan')
         self.roll = float('nan')
-        self.Es = None
-        self.Li_config = cfg['Ramses']
+        self.Li_config = cfg['RamsesLi']
         self.Lt_config = cfg['RamsesLt']
         self.Es_config = cfg['RamsesEs']
         self.outputFile = 'test_data.txt'
         self.packet_Lt_parsed, self.packet_Li_parsed, self.packet_Es_parsed  = time(), time(),time()
-        self.Lt, self.Li,self.Es = None, None,None
+        self.Lt, self.Li, self.Es = None, None, None
         self.Lt_wavelength = self.wavelength
         self.Li_wavelength = self.wavelength
         self.Es_wavelength = self.wavelength
+
+        # Needed by UI
+        # TODO Remove and update UI accordingly
+        self.packet_THS_parsed = float('nan')
+        self._packet_THS_received = float('nan')
 
         # self.parse_packets()
     
@@ -1105,7 +1103,7 @@ class Ramses(Sensor):
         self.busy = True
         ## will change later
         if not self._parser.cal:
-            self.__loggLi_configer.critical('A calibration file is required for the system to work. '
+            self.__logger.critical('A calibration file is required for the system to work. '
                                    'Please set a calibration file using the button "Select or Upload" under '
                                    'the section "HyperSAS Device File" at the bottom of the sidebar.')
         else:
@@ -1170,10 +1168,7 @@ class Ramses(Sensor):
 
         if self._trios_process.is_alive():
 
-            self.__logger.info(
-                f"Stopping TriOS process "
-                f"{self._trios_process.pid}"
-            )
+            self.__logger.info(f"Stopping TriOS process {self._trios_process.pid}")
 
             self._trios_process.terminate()
 

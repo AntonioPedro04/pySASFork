@@ -1,9 +1,9 @@
 import configparser
 from time import sleep, time
-from pySAS.interfaces import IndexingTable, GPS, HyperSAS, IMU
+from pySAS.interfaces import LMDMC851, GPS, HyperSAS, IMU
 
 
-class SlowIndexingTable(IndexingTable):
+class SlowIndexingTable(LMDMC851):
 
     def set_configuration(self):
         self._serial.write(b'\x03')  # ctrl+c for resetting motor  # TODO Might Loose zero position due to that
