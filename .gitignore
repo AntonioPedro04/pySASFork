@@ -3,3 +3,4 @@ venv
 dados.txt
 launch.json
 pySAS/__pycache__/
+pysas.bundle
