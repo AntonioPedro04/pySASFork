@@ -1082,7 +1082,7 @@ class Ramses(Sensor):
         self.wavelength = np.arange(320,951,3.3)
         self.pitch = float('nan')
         self.roll = float('nan')
-        self.Li_config = cfg['RamsesLi']
+        self.Li_config = cfg['Ramses']
         self.Lt_config = cfg['RamsesLt']
         self.Es_config = cfg['RamsesEs']
         self.outputFile = 'test_data.txt'
