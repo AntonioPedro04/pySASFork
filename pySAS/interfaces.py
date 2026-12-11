@@ -57,7 +57,7 @@ class XL316T:
     PULSE_FREQUENCY = 1000
 
     def __init__(self, cfg):
-        section = "ModbusTable"
+        section = self.__class__.__name__
 
         self.__logger = logging.getLogger(self.__class__.__name__)
 
